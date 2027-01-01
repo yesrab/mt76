@@ -1,0 +1,49 @@
+# Test build only, never for upstream: a compile check of this branch
+# against the OpenWrt snapshot SDK for mediatek/filogic.
+name: master-build
+on:
+  push:
+    branches: [master-build]
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    env:
+      SDK: openwrt-sdk-mediatek-filogic_gcc-15.3.0_musl.Linux-x86_64
+    steps:
+      - run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y build-essential gawk unzip file rsync zstd \
+            libncurses-dev python3-setuptools swig libelf-dev
+      - run: |
+          curl -fsSL --retry 5 --retry-all-errors -O https://downloads.openwrt.org/snapshots/targets/mediatek/filogic/$SDK.tar.zst
+          tar --zstd -xf $SDK.tar.zst
+      - working-directory: ${{ env.SDK }}
+        run: |
+          ./scripts/feeds update base
+          ./scripts/feeds install mt76
+          mk=package/feeds/base/mt76/Makefile
+          sed -i \
+            -e "s|^PKG_SOURCE_URL:=.*|PKG_SOURCE_URL:=https://github.com/$GITHUB_REPOSITORY|" \
+            -e "s|^PKG_SOURCE_VERSION:=.*|PKG_SOURCE_VERSION:=$GITHUB_SHA|" \
+            -e "s|^PKG_MIRROR_HASH:=.*|PKG_MIRROR_HASH:=skip|" $mk
+          sed -n 1,16p $mk
+          echo CONFIG_PACKAGE_kmod-mt7915e=m >> .config
+          make defconfig
+          grep -c '=m' .config
+      - working-directory: ${{ env.SDK }}
+        run: make package/mt76/compile -j$(nproc) V=s > build.log 2>&1 || { tail -200 build.log; exit 1; }
+      - working-directory: ${{ env.SDK }}
+        run: |
+          mkdir -p ../out
+          find build_dir -path '*mt76-*' \( -name 'mt76.ko' -o -name 'mt76-connac-lib.ko' -o -name 'mt7915e.ko' \) -path '*/.pkgdir/*' -exec cp -v {} ../out/ \;
+          find bin -name 'kmod-mt7*' -exec cp -v {} ../out/ \;
+          modinfo ../out/mt7915e.ko | grep -E 'vermagic|depends'
+          grep -n 'warning:' build.log | grep mt7915 || echo no-warnings-in-mt7915
+          sha256sum ../out/*
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: mt7915e-snapshot-filogic
+          path: |
+            out/
+            ${{ env.SDK }}/build.log
