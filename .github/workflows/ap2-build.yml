@@ -22,7 +22,7 @@ jobs:
         run: |
           ./scripts/feeds update base
           ./scripts/feeds install mt76
-          mk=feeds/base/package/kernel/mt76/Makefile
+          mk=package/feeds/base/mt76/Makefile
           sed -i \
             -e "s|^PKG_SOURCE_URL:=.*|PKG_SOURCE_URL:=https://github.com/$GITHUB_REPOSITORY|" \
             -e "s|^PKG_SOURCE_VERSION:=.*|PKG_SOURCE_VERSION:=$GITHUB_SHA|" \
